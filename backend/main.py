@@ -1,4 +1,6 @@
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from pymongo.errors import DuplicateKeyError, WriteError
 
 from backend.controllers import (
     eventos_controller,
@@ -51,3 +53,13 @@ app.include_router(dashboard_controller.router)
 @app.get("/", tags=["General"])
 def inicio():
     return {"mensaje": "API Eventify funcionando correctamente"}
+
+@app.exception_handler(DuplicateKeyError)
+async def valor_duplicado(request, error):
+    return JSONResponse(status_code=409, content={"detail": "Ya existe un registro con ese valor único."})
+
+
+@app.exception_handler(WriteError)
+async def rechazo_de_esquema(request, error):
+    mensaje = (error.details or {}).get("errmsg", "el documento no cumple el $jsonSchema")
+    return JSONResponse(status_code=400, content={"detail": f"MongoDB rechazó el documento: {mensaje}"})

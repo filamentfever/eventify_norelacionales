@@ -669,4 +669,68 @@ db.eventos.aggregate([
       }
     }
   }
-]);
+])
+
+// PARTE 4: ÍNDICES Y ANÁLISIS DE RENDIMIENTO
+use('eventify_db');
+
+// Se parte sin índices (salvo _id) para que el "antes" sea una comparación real 
+["usuarios", "eventos", "ordenes_compra", "resenas_evaluaciones"].forEach(c => db[c].dropIndexes());
+
+// Resume un explain: etapas del plan, índices usados y documentos examinados
+function resumenExplain(exp) {
+  const r = { etapas: new Set(), indices: new Set(), docsExaminados: 0, clavesExaminadas: 0, ms: 0 };
+  (function recorrer(o) {
+    if (!o || typeof o !== "object") return;
+    for (const [k, v] of Object.entries(o)) {
+      if (k === "stage" && typeof v === "string") r.etapas.add(v);
+      else if (k === "indexName" && typeof v === "string") r.indices.add(v);
+      else if (k === "indexesUsed" && Array.isArray(v)) v.forEach(i => r.indices.add(i));
+      else if (k === "totalDocsExamined" && typeof v === "number") r.docsExaminados += v;
+      else if (k === "totalKeysExamined" && typeof v === "number") r.clavesExaminadas += v;
+      else if (k === "executionTimeMillis" && typeof v === "number") r.ms = Math.max(r.ms, v);
+      else recorrer(v);
+    }
+  })(exp);
+  return { etapas: [...r.etapas], indices: [...r.indices],
+           docsExaminados: r.docsExaminados, clavesExaminadas: r.clavesExaminadas, ms: r.ms };
+}
+
+// Las mismas consultas críticas que usa la API
+const consultas = {
+  "Consulta 1 · usuario por RUT": () =>
+    db.usuarios.find({ rut: "10754246-2" }).explain("executionStats"),
+  "Consulta 2 · ventas por evento ($lookup con subpipeline)": () =>
+    db.eventos.explain("executionStats").aggregate([
+      { $match: { estado: { $in: ["programado", "finalizado"] } } },
+      { $lookup: { from: "ordenes_compra", localField: "_id", foreignField: "evento_id",
+                   pipeline: [{ $match: { estado: "pagada" } }], as: "ordenes" } }
+    ]),
+  "Consulta 3 · eventos futuros por ciudad": () =>
+    db.eventos.explain("executionStats").aggregate([
+      { $match: { estado: "programado", "recinto.ciudad": "Santiago", fecha_evento: { $gt: new Date() } } },
+      { $sort: { fecha_evento: 1 } }
+    ]),
+  "Consulta 4 · satisfacción ($lookup a reseñas)": () =>
+    db.eventos.explain("executionStats").aggregate([
+      { $match: { estado: "finalizado" } },
+      { $lookup: { from: "resenas_evaluaciones", localField: "_id", foreignField: "evento_id", as: "resenas" } }
+    ])
+};
+
+function medir(momento) {
+  return Object.entries(consultas).map(([nombre, ejecutar]) =>
+    ({ momento, consulta: nombre, ...resumenExplain(ejecutar()) }));
+}
+
+const antes = medir("ANTES");
+
+db.usuarios.createIndex({ rut: 1 }, { unique: true, name: "idx_usuarios_rut_unico" });
+db.ordenes_compra.createIndex({ evento_id: 1, estado: 1 }, { name: "idx_ordenes_evento_estado" });
+db.resenas_evaluaciones.createIndex({ evento_id: 1 }, { name: "idx_resenas_evento" });
+db.eventos.createIndex({ estado: 1, "recinto.ciudad": 1, fecha_evento: 1 },
+                       { name: "idx_eventos_estado_ciudad_fecha" });
+
+const despues = medir("DESPUÉS");
+
+[...antes, ...despues];;

@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ItemOrden(BaseModel):
@@ -16,3 +16,13 @@ class OrdenCompra(BaseModel):
     confirmado: bool
     items: list[ItemOrden]
     total: float
+
+class ItemNuevo(BaseModel):
+    tipo_ticket: str
+    cantidad: int = Field(ge=1)
+
+
+class NuevaOrden(BaseModel):
+    usuario_id: str
+    evento_id: str
+    items: list[ItemNuevo] = Field(min_length=1)

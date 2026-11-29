@@ -1,6 +1,6 @@
 from bson import ObjectId
 
-from backend.database import db
+from backend.config.database import db
 from backend.models.evento import Evento
 
 

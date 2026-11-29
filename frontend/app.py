@@ -1,5 +1,6 @@
 from datetime import datetime
 
+
 import pandas as pd
 import plotly.express as px
 import requests
@@ -427,7 +428,35 @@ with tab5:
                 st.session_state["n_crear"] += 1
                 st.toast("Evento creado correctamente ✅")
                 st.rerun()
+    # ---- Registrar compra (impacta stock, KPIs y consultas)
+    st.subheader("🛒 Registrar compra")
+    usuarios, error_u = pedir("GET", "/usuarios/")
+    programados = {f"{e['nombre']} ({e['recinto']['ciudad']})": e
+                   for e in eventos if e["estado"] == "programado"}
+    if error_u or not usuarios or not programados:
+        st.info("No hay usuarios o eventos programados disponibles para registrar una compra.")
+    else:
+        evento_compra = programados[st.selectbox("Evento", list(programados.keys()), key="compra_evento")]
+        with st.form(f"form_compra_{evento_compra['_id']}"):
+            compradores = {f"{u['nombre']} · {u['rut']}": u["_id"] for u in usuarios if u["activo"]}
+            comprador = st.selectbox("Comprador", list(compradores.keys()))
+            entradas = {f"{t['tipo']} · ${t['precio']:,.0f} · stock {t['stock_disponible']}": t["tipo"]
+                        for t in evento_compra["tickets_disponibles"]}
+            entrada = st.selectbox("Entrada", list(entradas.keys()))
+            cantidad = st.number_input("Cantidad", min_value=1, value=1, step=1)
+            comprar = st.form_submit_button("Registrar compra")
 
+        if comprar:
+            datos, error = pedir("POST", "/ordenes/", json={
+                "usuario_id": compradores[comprador],
+                "evento_id": evento_compra["_id"],
+                "items": [{"tipo_ticket": entradas[entrada], "cantidad": int(cantidad)}]
+            })
+            if error:
+                st.error(error)
+            else:
+                st.toast(f"Compra registrada por ${datos['total']:,.0f} ✅")
+                st.rerun()
     if eventos:
         opciones = {f"{e['nombre']} ({e['recinto']['ciudad']})": e["_id"] for e in eventos}
 
@@ -484,3 +513,4 @@ with tab5:
                 else:
                     st.toast(f"Evento dado de baja. Órdenes anuladas: {datos['ordenes_anuladas']} ✅")
                     st.rerun()
+

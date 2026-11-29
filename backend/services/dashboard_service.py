@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from backend.database import db
+from backend.config.database import db
 
 
 class DashboardService:
