@@ -733,4 +733,4 @@ db.eventos.createIndex({ estado: 1, "recinto.ciudad": 1, fecha_evento: 1 },
 
 const despues = medir("DESPUÉS");
 
-[...antes, ...despues];;
+[...antes, ...despues]

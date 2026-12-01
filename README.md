@@ -22,7 +22,7 @@ eventify_norelacionales/
 │   ├── controllers/   endpoints HTTP
 │   ├── models/        esquemas Pydantic de las 4 colecciones
 │   ├── services/      lógica de negocio y consultas de agregación
-│   ├── database.py    conexión a Atlas
+│   ├── config/        conexión a Atlas (database.py)
 │   └── main.py        aplicación FastAPI
 ├── frontend/
 │   └── app.py         dashboard Streamlit
@@ -100,8 +100,8 @@ Las rutas de la tabla usan el prefijo `/api/v1`.
 | `GET, PUT, DELETE /eventos/{evento_id}` | Detalle, edición y baja lógica. |
 | `GET, POST /usuarios/` | Listado y alta de usuarios. |
 | `GET /usuarios/{usuario_id}` | Detalle de un usuario. |
-| `GET /ordenes/`, `GET /ordenes/{orden_id}` | Listado y detalle de órdenes. |
-| `GET /resenas/`, `GET /resenas/{resena_id}` | Listado y detalle de reseñas. |
+| `GET, POST /ordenes/` | Listado y registro de compras. El `POST` valida usuario y evento, descuenta el stock y crea la orden pagada en una transacción. |
+| `GET /ordenes/{orden_id}` | Detalle de una orden. |
 
 ### Consulta 4: satisfacción de eventos finalizados
 
@@ -120,4 +120,27 @@ Un evento se clasifica como Excelente (promedio ≥ 4.5), Bueno (≥ 3.5), Por m
 - **Baja lógica:** `DELETE /eventos/{id}` no borra datos. El evento pasa a `cancelado` y sus órdenes pagadas o pendientes pasan a `anulada`, todo en una sola transacción. Como los KPIs y las consultas solo cuentan órdenes pagadas, se actualizan solos y el historial se conserva.
 - Un evento **finalizado** no se puede cancelar, y uno finalizado o cancelado no se puede reactivar (la API responde `409`).
 - Un evento se clasifica como **Exitoso** si vendió al menos el 40 % de su stock inicial.
+- **Compras:** el precio se toma de la base, no del cliente, y el stock se descuenta de forma atómica. Si no alcanza, la API responde `400` y no se guarda nada.
 
+## Índices y rendimiento
+
+La Parte 4 del script `esquema/grupo4_eventify.mongodb.js` crea cuatro índices y compara el plan de ejecución (`explain("executionStats")`) antes y después.
+
+| Índice | Consulta que acelera | Justificación |
+| --- | --- | --- |
+| `usuarios {rut}` único | Consulta 1 | Busca el usuario por RUT sin leer toda la colección, y evita RUT duplicados. |
+| `ordenes_compra {evento_id, estado}` | Consulta 2 y baja de eventos | Soporta el `$lookup` con subpipeline y el `update_many` de la baja. |
+| `resenas_evaluaciones {evento_id}` | Consulta 4 | Soporta el `$lookup` desde eventos a reseñas. |
+| `eventos {estado, recinto.ciudad, fecha_evento}` | Consulta 3 | Compuesto sobre un campo embebido y una fecha. Igualdad, igualdad y rango, de modo que el orden por fecha sale del índice. |
+
+**Evidencia:** _(pegar aquí el resultado del explain: etapa, índice usado y documentos examinados, antes y después)_
+
+## Manejo de errores
+
+| Código | Cuándo |
+| --- | --- |
+| `200` / `201` | Consulta o modificación correcta / creación correcta |
+| `400` | Regla de negocio (por ejemplo, stock insuficiente) o rechazo del `$jsonSchema` de MongoDB |
+| `404` | El recurso no existe |
+| `409` | Conflicto con el estado actual (RUT duplicado, cancelar un evento finalizado) |
+| `422` | Los datos no cumplen el modelo Pydantic |
