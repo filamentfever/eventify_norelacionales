@@ -2,7 +2,7 @@
 
 Dashboard y API REST para analizar ventas, compras y satisfacción de la plataforma Eventify, consultar entradas disponibles y administrar eventos.
 
-**Evaluación 3 · BDY0101 · Grupo 4**
+**Evaluación Transversal - Grupo 4**
 
 Integrantes: Martina Cordova e Ignacio Retamal. 
 
@@ -133,7 +133,18 @@ La Parte 4 del script `esquema/grupo4_eventify.mongodb.js` crea cuatro índices 
 | `resenas_evaluaciones {evento_id}` | Consulta 4 | Soporta el `$lookup` desde eventos a reseñas. |
 | `eventos {estado, recinto.ciudad, fecha_evento}` | Consulta 3 | Compuesto sobre un campo embebido y una fecha. Igualdad, igualdad y rango, de modo que el orden por fecha sale del índice. |
 
-**Evidencia:** _(pegar aquí el resultado del explain: etapa, índice usado y documentos examinados, antes y después)_
+**Evidencia** (resultado de `explain("executionStats")` ejecutado por la Parte 4 del script, sobre los datos de demostración):
+
+| Consulta | Plan antes | Plan después | Documentos examinados | Índice usado |
+| --- | --- | --- | --- | --- |
+| 1 · usuario por RUT | `COLLSCAN` | `EXPRESS_IXSCAN` | 50 → 1 | `idx_usuarios_rut_unico` |
+| 2 · ventas por evento | `COLLSCAN` | `IXSCAN` | 50 → 45 | `idx_eventos_estado_ciudad_fecha` y, en el `$lookup`, `idx_ordenes_evento_estado` |
+| 3 · eventos futuros por ciudad | `SORT` + `COLLSCAN` | `IXSCAN` (sin `SORT`) | 50 → 8 | `idx_eventos_estado_ciudad_fecha` |
+| 4 · satisfacción (`$lookup` a reseñas) | `$lookup` recorriendo la colección (`scan`) | `$lookup` con búsqueda en índice (`ixseek`) | 4.230 → 386 | `idx_resenas_evento` |
+
+**Cómo leerlo:** `COLLSCAN` significa que MongoDB lee la colección completa; `IXSCAN` significa que salta directo a los documentos que necesita usando el índice. En las cuatro consultas se pasa de leer todo a leer solo lo necesario. En la Consulta 3, el índice compuesto sigue el orden igualdad, igualdad, rango, así que desaparece la etapa `SORT`: el índice ya entrega los eventos ordenados por fecha.
+
+**Nota sobre los tiempos:** con 50 a 400 documentos por colección, los milisegundos casi no cambian y no son una evidencia confiable. Por eso la comparación se hace con el plan de ejecución y los documentos examinados, que crecen con el tamaño de la colección en un `COLLSCAN` y casi no lo hacen con un índice. En la Consulta 2, el número de documentos solo cuenta los eventos; la mejora del `$lookup` sobre las órdenes se aprecia en que ahora usa `idx_ordenes_evento_estado`.
 
 ## Manejo de errores
 
